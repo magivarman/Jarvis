@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jarvis</title>
+<meta name="claude:search" content="A voice and text assistant named Jarvis. Ask a question, check the time or date, or search Google and YouTube. A simple chat page with a round mic button.">
+<style>
+:root{box-sizing:border-box;--bg:#eef4f7;--fg:#0d2330;--card:#fff;--ac:#00718f;--on:#fff;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#07151e;--fg:#dcf1f8;--card:#10242f;--ac:#4fd1ee;--on:#06222c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#07151e;--fg:#dcf1f8;--card:#10242f;--ac:#4fd1ee;--on:#06222c;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:600px;height:100%;margin:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+h1{margin:0;text-align:center;font-weight:600}
+#mic{align-self:center;flex:none;width:112px;height:112px;border-radius:50%;border:8px double var(--ac);background:var(--card);color:var(--fg);font:inherit;cursor:pointer}
+#mic.on{background:var(--ac);color:var(--on)}
+#log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.m{background:var(--card);padding:8px 12px;border-radius:12px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}
+.u{align-self:flex-end;background:var(--ac);color:var(--on)}
+a{color:var(--ac)}
+form{display:flex;gap:8px}
+input,form button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid var(--ac);background:var(--card);color:var(--fg)}
+input{flex:1;min-width:0}
+</style></head><body><main>
+<h1>Jarvis</h1>
+<button id="mic">Tap to talk</button>
+<div id="log" aria-live="polite"></div>
+<form id="f"><input id="q" placeholder="Or type here" aria-label="Message"><button>Send</button></form>
+</main>
+<script>
+const $=id=>document.getElementById(id),log=$('log'),history=[];
+let ai=null,busy=false;
+const ready=window.claude?claude.use('sample').then(s=>ai=s).catch(()=>{}):Promise.resolve();
+function add(text,cls=''){const d=document.createElement('div');d.className='m '+cls;d.textContent=text;log.append(d);log.scrollTop=log.scrollHeight;return d}
+function say(t){if(!window.speechSynthesis)return;speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}
+function reply(t){add(t);say(t)}
+function link(label,url){const d=add(''),a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent=label;d.append(a);say('Tap the link to continue.')}
+const sites={youtube:'https://youtube.com',google:'https://google.com',gmail:'https://mail.google.com',whatsapp:'https://web.whatsapp.com',instagram:'https://instagram.com',github:'https://github.com'};
+async function handle(raw){
+  const text=raw.trim();if(!text||busy)return;
+  add(text,'u');
+  const t=text.toLowerCase().replace(/^(hey |ok )?jarvis[, ]*/,'').replace(/[.?!]+$/,'');
+  let m;
+  if(/^(what('s| is) the time|what time is it|time)( now)?$/.test(t))return reply('It is '+new Date().toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}));
+  if(/^(what('s| is) )?(the |today's )?date( today)?$/.test(t))return reply('Today is '+new Date().toDateString());
+  if((m=t.match(/^open (\w+)$/))&&sites[m[1]])return link('Open '+m[1],sites[m[1]]);
+  if(m=t.match(/^(?:search youtube for|play) (.+)/))return link('YouTube results for '+m[1],'https://www.youtube.com/results?search_query='+encodeURIComponent(m[1]));
+  if(m=t.match(/^(?:search(?: google)?(?: for)?|google) (.+)/))return link('Google results for '+m[1],'https://www.google.com/search?q='+encodeURIComponent(m[1]));
+  busy=true;const d=add('Thinking…');await ready;
+  if(!ai){d.textContent='AI answers aren’t available here. Try “time”, “date”, “open YouTube” or “search for robots”.';busy=false;return}
+  history.push({role:'user',content:text});
+  try{
+    const r=await ai([{role:'user',content:'You are Jarvis, a helpful voice assistant. Reply briefly in plain text, in the user’s language.'},{role:'assistant',content:'Understood.'},...history.slice(-9)],{cache:false,onText:({text})=>d.textContent=text});
+    d.textContent=r.text;history.push({role:'assistant',content:r.text});say(r.text)
+  }catch(e){history.pop();d.textContent='I couldn’t answer that just now. Please try again in a moment.'}
+  busy=false;log.scrollTop=log.scrollHeight
+}
+$('f').onsubmit=e=>{e.preventDefault();if(busy)return;handle($('q').value);$('q').value=''};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition,mic=$('mic');
+const noVoice='Voice input isn’t available here. Open this page in Chrome or Safari and allow the mic, or type below.';
+mic.onclick=()=>{
+  if(!SR)return add(noVoice);
+  if(window.speechSynthesis)speechSynthesis.cancel();
+  const r=new SR();r.lang='en-IN';
+  r.onresult=e=>handle(e.results[0][0].transcript);
+  r.onerror=e=>add(e.error==='no-speech'?'I didn’t hear anything. Tap and try again.':noVoice);
+  r.onend=()=>{mic.classList.remove('on');mic.textContent='Tap to talk'};
+  try{r.start();mic.classList.add('on');mic.textContent='Listening'}catch(e){}
+};
+add('Hello, I’m Jarvis. Ask me anything, or say “open YouTube”.');
+</script></body></html>
